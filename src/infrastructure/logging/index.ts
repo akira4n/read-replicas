@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import pino from 'pino';
 import { pinoHttp } from 'pino-http';
@@ -28,6 +29,16 @@ export const logger = pino({
 
 export const httpLogger = pinoHttp({
   logger,
+
+  genReqId: (req: IncomingMessage, res: ServerResponse) => {
+    const existingId = req.headers['x-request-id'];
+    const id =
+      typeof existingId === 'string' && existingId.trim().length > 0
+        ? existingId
+        : randomUUID();
+    res.setHeader('X-Request-Id', id);
+    return id;
+  },
 
   customLogLevel: (_req: IncomingMessage, res: ServerResponse, err?: Error) => {
     if (err || res.statusCode >= 500) {
