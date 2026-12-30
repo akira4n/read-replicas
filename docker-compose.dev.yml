@@ -66,6 +66,48 @@ services:
       timeout: 5s
       retries: 10
 
+  postgres-exporter-primary:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: postgres-exporter-primary
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@primary:5432/${POSTGRES_DB}?sslmode=disable
+    depends_on:
+      primary:
+        condition: service_healthy
+
+  postgres-exporter-replica:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: postgres-exporter-replica
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@replica:5432/${POSTGRES_DB}?sslmode=disable
+    depends_on:
+      replica:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+      - '--storage.tsdb.retention.size=2GB'
+      - '--web.enable-lifecycle'
+    ports:
+      - '9090:9090'
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    depends_on:
+      - postgres-exporter-primary
+      - postgres-exporter-replica
+
 volumes:
   primary_data:
   replica_data:
+  prometheus_data:
