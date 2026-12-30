@@ -1,0 +1,12 @@
+node_modules
+dist
+logs
+.git
+.vscode
+.env
+.env.*
+!.env.example
+observability
+postgres
+k6
+tests
