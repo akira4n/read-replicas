@@ -1,0 +1,73 @@
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+}
+
+discovery.relabel "docker_logs" {
+  targets = discovery.docker.containers.targets
+
+  // Only collect logs from this stack's app and database containers
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(read-replicas-api|postgres-primary|postgres-replica)"
+    action        = "keep"
+  }
+
+  // Strip leading "/" from Docker container name -> service label
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "docker_stdout" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.docker_logs.output
+  relabel_rules = discovery.relabel.docker_logs.rules
+  forward_to    = [loki.process.parse_logs.receiver]
+}
+
+loki.process "parse_logs" {
+  forward_to = [loki.write.local_loki.receiver]
+
+  // Parse Pino JSON logs from the Express API only
+  stage.match {
+    selector = "{service=\"read-replicas-api\"}"
+
+    stage.json {
+      expressions = {
+        level  = "level",
+        env    = "env",
+        time   = "time",
+        req_id = "req.id",
+      }
+    }
+
+    // Low-cardinality stream labels only
+    stage.labels {
+      values = {
+        level = "",
+        env   = "",
+      }
+    }
+
+    // High-cardinality request ID stored as Loki v3 structured metadata
+    stage.structured_metadata {
+      values = {
+        req_id = "req_id",
+      }
+    }
+
+    stage.timestamp {
+      source = "time"
+      format = "RFC3339Nano"
+    }
+  }
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
